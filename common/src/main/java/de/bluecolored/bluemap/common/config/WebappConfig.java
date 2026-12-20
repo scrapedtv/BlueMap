@@ -65,6 +65,8 @@ public class WebappConfig {
 
     private boolean clientDecompression = false;
 
+    private boolean playerTrailsDefault = true;
+
     private LinkedHashSet<String> scripts = new LinkedHashSet<>();
     private LinkedHashSet<String> styles = new LinkedHashSet<>();
 

@@ -36,6 +36,8 @@ import de.bluecolored.bluemap.common.debug.StateDumper;
 import de.bluecolored.bluemap.common.live.LiveMarkersDataSupplier;
 import de.bluecolored.bluemap.common.live.LivePlayersDataSupplier;
 import de.bluecolored.bluemap.common.live.PluginLivePlayerInfoTransformer;
+import de.bluecolored.bluemap.common.live.scrapedtv.LivePlayerTrailsDataSupplier;
+import de.bluecolored.bluemap.common.live.scrapedtv.PlayerTrailTracker;
 import de.bluecolored.bluemap.common.metrics.Metrics;
 import de.bluecolored.bluemap.common.plugin.skins.PlayerSkinUpdater;
 import de.bluecolored.bluemap.common.rendermanager.MapUpdatePreparationTask;
@@ -114,6 +116,7 @@ public class Plugin implements ServerEventListener {
     private Map<String, MapUpdateService> mapUpdateServices;
     private PlayerSkinUpdater skinUpdater;
     private PluginLivePlayerInfoTransformer livePlayerInfoTransformer;
+    private PlayerTrailTracker playerTrailTracker;
 
     private boolean loaded = false;
 
@@ -211,6 +214,9 @@ public class Plugin implements ServerEventListener {
 
                 //init live data suppliers
                 livePlayerInfoTransformer = new PluginLivePlayerInfoTransformer(this);
+                playerTrailTracker = pluginConfig.isLivePlayerMarkers() && pluginConfig.getPlayerTrails().isEnabled()
+                        ? new PlayerTrailTracker(pluginConfig.getPlayerTrails())
+                        : null;
 
                 //create and start webserver
                 if (webserverConfig.isEnabled()) {
@@ -234,8 +240,11 @@ public class Plugin implements ServerEventListener {
                                     new LivePlayersDataSupplier(serverInterface, map.getWorld(), livePlayerInfoTransformer, pluginConfig.isHideDifferentWorld()) :
                                     null;
                             LiveMarkersDataSupplier liveMarkersDataSupplier = new LiveMarkersDataSupplier(map.getMarkerSets());
+                            LivePlayerTrailsDataSupplier livePlayerTrailsDataSupplier = playerTrailTracker != null ?
+                                    new LivePlayerTrailsDataSupplier(playerTrailTracker, serverInterface, map.getWorld(), livePlayerInfoTransformer) :
+                                    null;
 
-                            mapRequestHandler = new MapRequestHandler(map, livePlayersDataSupplier, liveMarkersDataSupplier, webserverConfig.isSseEnabled());
+                            mapRequestHandler = new MapRequestHandler(map, livePlayersDataSupplier, liveMarkersDataSupplier, livePlayerTrailsDataSupplier, webserverConfig.isSseEnabled());
                         } else {
                             Storage storage = blueMap.getOrLoadStorage(mapConfig.getStorage());
                             mapRequestHandler = new MapRequestHandler(storage.map(id));
@@ -344,6 +353,17 @@ public class Plugin implements ServerEventListener {
                     timer.schedule(savePlayersTask, TimeUnit.SECONDS.toMillis(writePlayersInterval), TimeUnit.SECONDS.toMillis(writePlayersInterval));
                 }
 
+                if (playerTrailTracker != null) {
+                    long sampleIntervalMillis = TimeUnit.SECONDS.toMillis(Math.max(1, pluginConfig.getPlayerTrails().getSampleIntervalSeconds()));
+                    TimerTask sampleTrailsTask = new TimerTask() {
+                        @Override
+                        public void run() {
+                            playerTrailTracker.sample(serverInterface, livePlayerInfoTransformer);
+                        }
+                    };
+                    timer.scheduleAtFixedRate(sampleTrailsTask, 0, sampleIntervalMillis);
+                }
+
                 //update all (non frozen) maps
                 Duration fullUpdateInterval = coreConfig.getFullUpdateInterval();
                 if (fullUpdateInterval.isPositive()) {
@@ -439,6 +459,11 @@ public class Plugin implements ServerEventListener {
                 //stop scheduled threads
                 if (timer != null) timer.cancel();
                 timer = null;
+
+                if (playerTrailTracker != null) {
+                    playerTrailTracker.clear();
+                    playerTrailTracker = null;
+                }
 
                 //stop file-watchers
                 if (mapUpdateServices != null) {
@@ -683,6 +708,9 @@ public class Plugin implements ServerEventListener {
 
     @Override
     public void onPlayerLeave(UUID playerUuid) {
+        if (playerTrailTracker != null) {
+            playerTrailTracker.onPlayerLeave(playerUuid);
+        }
         checkPausedByPlayerCountSoon();
     }
 

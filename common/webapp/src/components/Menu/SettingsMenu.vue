@@ -33,8 +33,10 @@
     </Group>
 
     <Group :title="$t('freeFlightControls.title')">
-      <Slider :value="appState.controls.mouseSensitivity" :min="0.1" :max="5" :step="0.05"
+      <Slider :value="appState.controls.mouseSensitivity" :min="0.1" :max="10" :step="0.05"
               @update="appState.controls.mouseSensitivity = $event; $bluemap.updateControlsSettings();" @lazy="$bluemap.saveUserSettings()">{{ $t("freeFlightControls.mouseSensitivity") }}</Slider>
+      <Slider :value="appState.controls.turnSpeed" :min="0.25" :max="10" :step="0.25"
+              @update="appState.controls.turnSpeed = $event; $bluemap.updateControlsSettings();" @lazy="$bluemap.saveUserSettings()">{{ $t("freeFlightControls.turnSpeed") }}</Slider>
       <SwitchButton :on="appState.controls.invertMouse" @action="appState.controls.invertMouse = !appState.controls.invertMouse; $bluemap.updateControlsSettings(); $bluemap.saveUserSettings()">{{ $t("freeFlightControls.invertMouseY") }}</SwitchButton>
     </Group>
 
@@ -57,6 +59,8 @@
     </Group>
 
     <SwitchButton :on="mapViewer.uniforms.chunkBorders.value" @action="switchChunkBorders(); $bluemap.saveUserSettings();">{{ $t("chunkBorders.button") }}</SwitchButton>
+
+    <SwitchButton :on="appState.playerTrails" @action="switchPlayerTrails(); $bluemap.saveUserSettings();">{{ $t("playerTrails.button") }}</SwitchButton>
 
     <SwitchButton :on="appState.debug" @action="switchDebug(); $bluemap.saveUserSettings();">{{ $t("debug.button") }}</SwitchButton>
 
@@ -115,6 +119,9 @@ name: "SettingsMenu",
   methods: {
     switchChunkBorders() {
       this.$bluemap.setChunkBorders(!this.mapViewer.uniforms.chunkBorders.value);
+    },
+    switchPlayerTrails() {
+      this.$bluemap.setPlayerTrails(!this.appState.playerTrails);
     },
     switchDebug() {
       this.$bluemap.setDebug(!this.appState.debug);
