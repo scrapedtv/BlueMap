@@ -24,6 +24,7 @@
  */
 package de.bluecolored.bluemap.common.config;
 
+import de.bluecolored.bluemap.common.config.scrapedtv.PlayerTrailsConfig;
 import lombok.Getter;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
@@ -36,6 +37,8 @@ import java.util.List;
 public class PluginConfig {
 
     private boolean livePlayerMarkers = true;
+
+    private PlayerTrailsConfig playerTrails = new PlayerTrailsConfig();
 
     private List<String> hiddenGameModes = new ArrayList<>();
     private boolean hideVanished = true;

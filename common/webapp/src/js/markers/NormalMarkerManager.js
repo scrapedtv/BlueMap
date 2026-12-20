@@ -24,6 +24,7 @@
  */
 import { MarkerManager } from "./MarkerManager";
 import { PLAYER_MARKER_SET_ID } from "./PlayerMarkerManager";
+import { PLAYER_TRAIL_MARKER_SET_ID } from "./scrapedtv/PlayerTrailMarkerManager";
 
 export class NormalMarkerManager extends MarkerManager {
 
@@ -44,12 +45,12 @@ export class NormalMarkerManager extends MarkerManager {
      * @returns {boolean}
      */
     updateFromData(markerData) {
-        this.root.updateMarkerSetsFromData(markerData, [PLAYER_MARKER_SET_ID, "bm-popup-set"]);
+        this.root.updateMarkerSetsFromData(markerData, [PLAYER_MARKER_SET_ID, PLAYER_TRAIL_MARKER_SET_ID, "bm-popup-set"]);
         return true;
     }
 
     clear() {
-        this.root.updateMarkerSetsFromData({}, [PLAYER_MARKER_SET_ID, "bm-popup-set"]);
+        this.root.updateMarkerSetsFromData({}, [PLAYER_MARKER_SET_ID, PLAYER_TRAIL_MARKER_SET_ID, "bm-popup-set"]);
     }
 
 }

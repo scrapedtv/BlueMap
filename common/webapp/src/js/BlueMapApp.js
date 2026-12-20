@@ -37,6 +37,7 @@ import {RevalidatingFileLoader} from "./util/RevalidatingFileLoader";
 import {i18n, setLanguage} from "../i18n";
 import {PlayerMarkerManager} from "./markers/PlayerMarkerManager";
 import {NormalMarkerManager} from "./markers/NormalMarkerManager";
+import {PlayerTrailMarkerManager} from "./markers/scrapedtv/PlayerTrailMarkerManager";
 import {reactive} from "vue";
 
 export class BlueMapApp {
@@ -56,6 +57,7 @@ export class BlueMapApp {
         this.playerMarkerManager = null;
         /** @type {NormalMarkerManager} */
         this.markerFileManager = null;
+        this.playerTrailMarkerManager = null;
 
         /** @type {EventSource}  */
         this.mapEventSource = null;
@@ -98,6 +100,7 @@ export class BlueMapApp {
             controls: {
                 state: "perspective",
                 mouseSensitivity: 1,
+                turnSpeed: 2,
                 showZoomButtons: true,
                 invertMouse: false,
                 pauseTileLoading: false
@@ -108,6 +111,7 @@ export class BlueMapApp {
             screenshot: {
                 clipboard: true
             },
+            playerTrails: true,
             debug: false
         });
 
@@ -263,6 +267,7 @@ export class BlueMapApp {
 
         if (this.playerMarkerManager) this.playerMarkerManager.dispose();
         if (this.markerFileManager) this.markerFileManager.dispose();
+        if (this.playerTrailMarkerManager) this.playerTrailMarkerManager.dispose();
 
         await this.mapViewer.switchMap(map)
 
@@ -273,6 +278,7 @@ export class BlueMapApp {
 
         await Promise.all([
             this.initPlayerMarkerManager(),
+            this.initPlayerTrailMarkerManager(),
             this.initMarkerFileManager(),
             this.initEventSource(),
         ]);
@@ -366,6 +372,7 @@ export class BlueMapApp {
                 scripts: [],
                 styles: [],
                 clientDecompression: false,
+                playerTrailsDefault: true,
                 ...loaded
             };
         }
@@ -422,11 +429,13 @@ export class BlueMapApp {
             alert(this.events, "SSE event source error - enabling polling", "debug");
             this.playerMarkerManager.resumeAutoUpdates();
             this.markerFileManager.resumeAutoUpdates();
+            if (this.playerTrailMarkerManager) this.playerTrailMarkerManager.resumeAutoUpdates();
         });
         this.mapEventSource.addEventListener("open", () => {
             alert(this.events, "Connected to SSE event source - disabling polling", "debug");
             this.playerMarkerManager.pauseAutoUpdates();
             this.markerFileManager.pauseAutoUpdates();
+            if (this.playerTrailMarkerManager) this.playerTrailMarkerManager.pauseAutoUpdates();
         });
 
         this.mapEventSource.addEventListener("tile", ({ data }) => {
@@ -448,6 +457,12 @@ export class BlueMapApp {
 
         this.mapEventSource.addEventListener("marker", ({ data }) => {
             this.markerFileManager.updateFromData(JSON.parse(data));
+        });
+
+        this.mapEventSource.addEventListener("trails", ({ data }) => {
+            if (this.playerTrailMarkerManager) {
+                this.playerTrailMarkerManager.updateFromData(JSON.parse(data));
+            }
         });
     }
 
@@ -494,13 +509,53 @@ export class BlueMapApp {
             });
     }
 
+    initPlayerTrailMarkerManager() {
+        if (this.playerTrailMarkerManager)
+            this.playerTrailMarkerManager.dispose();
+
+        const map = this.mapViewer.map;
+        if (!map) return;
+
+        this.playerTrailMarkerManager = new PlayerTrailMarkerManager(
+            this.mapViewer.markers,
+            map.data.liveDataRoot + "/live/trails.json",
+            this.appState.playerTrails,
+            visible => {
+                this.appState.playerTrails = visible;
+                this.saveUserSettings();
+            },
+            this.events,
+            true
+        );
+        this.playerTrailMarkerManager.setAutoUpdateInterval(0);
+        return this.playerTrailMarkerManager.update()
+            .then(success => {
+                if (success) {
+                    this.playerTrailMarkerManager.setAutoUpdateInterval(2000);
+                } else {
+                    this.playerTrailMarkerManager.dispose();
+                    this.playerTrailMarkerManager = null;
+                }
+            })
+            .catch(() => {
+                if (this.playerTrailMarkerManager) {
+                    this.playerTrailMarkerManager.dispose();
+                    this.playerTrailMarkerManager = null;
+                }
+            });
+    }
+
     updateControlsSettings() {
         let mouseInvert = this.appState.controls.invertMouse ? -1 : 1;
+        let sensitivity = this.appState.controls.mouseSensitivity;
+        let turnSpeed = this.appState.controls.turnSpeed;
 
-        this.freeFlightControls.mouseRotate.speedCapture = -1.5 * this.appState.controls.mouseSensitivity;
-        this.freeFlightControls.mouseAngle.speedCapture = -1.5 * this.appState.controls.mouseSensitivity * mouseInvert;
-        this.freeFlightControls.mouseRotate.speedRight = -2 * this.appState.controls.mouseSensitivity;
-        this.freeFlightControls.mouseAngle.speedRight = -2 * this.appState.controls.mouseSensitivity * mouseInvert;
+        this.freeFlightControls.mouseRotate.speedCapture = -1.5 * sensitivity * turnSpeed;
+        this.freeFlightControls.mouseAngle.speedCapture = -1.5 * sensitivity * mouseInvert;
+        this.freeFlightControls.mouseRotate.speedLeft = -2 * sensitivity * turnSpeed;
+        this.freeFlightControls.mouseAngle.speedLeft = -2 * sensitivity * mouseInvert;
+        this.freeFlightControls.mouseRotate.speedRight = -2 * sensitivity * turnSpeed;
+        this.freeFlightControls.mouseAngle.speedRight = -2 * sensitivity * mouseInvert;
     }
 
     initGeneralEvents() {
@@ -663,6 +718,13 @@ export class BlueMapApp {
         this.appState.screenshot.clipboard = clipboard;
     }
 
+    setPlayerTrails(enabled) {
+        this.appState.playerTrails = !!enabled;
+        if (this.playerTrailMarkerManager) {
+            this.playerTrailMarkerManager.setVisible(this.appState.playerTrails);
+        }
+    }
+
     async updateMap() {
         try {
             this.mapViewer.clearTileCache();
@@ -684,6 +746,7 @@ export class BlueMapApp {
         if (!isNaN(this.settings.resolutionDefault)) this.mapViewer.data.superSampling = this.settings.resolutionDefault;
         if (!isNaN(this.settings.hiresSliderDefault)) this.mapViewer.data.loadedHiresViewDistance = this.settings.hiresSliderDefault;
         if (!isNaN(this.settings.lowresSliderDefault)) this.mapViewer.data.loadedLowresViewDistance = this.settings.lowresSliderDefault;
+        this.setPlayerTrails(this.settings.playerTrailsDefault);
 
         if (!this.settings.useCookies) return;
 
@@ -705,6 +768,7 @@ export class BlueMapApp {
         this.mapViewer.data.loadedLowresViewDistance = this.loadUserSetting("lowresViewDistance", this.mapViewer.data.loadedLowresViewDistance);
         this.mapViewer.updateLoadedMapArea();
         this.appState.controls.mouseSensitivity = this.loadUserSetting("mouseSensitivity", this.appState.controls.mouseSensitivity);
+        this.appState.controls.turnSpeed = this.loadUserSetting("turnSpeed", this.appState.controls.turnSpeed);
         this.appState.controls.invertMouse = this.loadUserSetting("invertMouse", this.appState.controls.invertMouse);
         this.appState.controls.pauseTileLoading = this.loadUserSetting("pauseTileLoading", this.appState.controls.pauseTileLoading);
         this.appState.controls.showZoomButtons = this.loadUserSetting("showZoomButtons", this.appState.controls.showZoomButtons);
@@ -713,6 +777,7 @@ export class BlueMapApp {
         this.setScreenshotClipboard(this.loadUserSetting("screenshotClipboard", this.appState.screenshot.clipboard));
         await setLanguage(this.loadUserSetting("lang", i18n.locale.value));
         this.setChunkBorders(this.loadUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value))
+        this.setPlayerTrails(this.loadUserSetting("playerTrails", this.settings.playerTrailsDefault));
         this.setDebug(this.loadUserSetting("debug", this.appState.debug));
 
         alert(this.events, "Settings loaded!", "info");
@@ -727,6 +792,7 @@ export class BlueMapApp {
         this.saveUserSetting("hiresViewDistance", this.mapViewer.data.loadedHiresViewDistance);
         this.saveUserSetting("lowresViewDistance", this.mapViewer.data.loadedLowresViewDistance);
         this.saveUserSetting("mouseSensitivity", this.appState.controls.mouseSensitivity);
+        this.saveUserSetting("turnSpeed", this.appState.controls.turnSpeed);
         this.saveUserSetting("invertMouse", this.appState.controls.invertMouse);
         this.saveUserSetting("pauseTileLoading", this.appState.controls.pauseTileLoading);
         this.saveUserSetting("showZoomButtons", this.appState.controls.showZoomButtons);
@@ -734,6 +800,7 @@ export class BlueMapApp {
         this.saveUserSetting("screenshotClipboard", this.appState.screenshot.clipboard);
         this.saveUserSetting("lang", i18n.locale.value);
         this.saveUserSetting("chunkBorders", this.mapViewer.data.uniforms.chunkBorders.value);
+        this.saveUserSetting("playerTrails", this.appState.playerTrails);
         this.saveUserSetting("debug", this.appState.debug);
 
         alert(this.events, "Settings saved!", "info");

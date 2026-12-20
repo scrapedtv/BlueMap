@@ -145,6 +145,8 @@ public class WebFilesManager {
 
         private boolean clientDecompression = false;
 
+        private boolean playerTrailsDefault = true;
+
         private Set<String> maps = new LinkedHashSet<>();
         private Set<String> scripts = new LinkedHashSet<>();
         private Set<String> styles = new LinkedHashSet<>();
@@ -173,6 +175,7 @@ public class WebFilesManager {
             this.scripts.clear();
 
             this.clientDecompression = config.isClientDecompression();
+            this.playerTrailsDefault = config.isPlayerTrailsDefault();
 
             addFrom(config);
         }

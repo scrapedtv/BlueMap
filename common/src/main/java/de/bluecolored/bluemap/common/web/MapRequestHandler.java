@@ -40,6 +40,7 @@ public class MapRequestHandler extends RoutingRequestHandler implements Closeabl
 
     private @Nullable LiveDataSupplierBroadcaster<String> markerDataBroadcaster;
     private @Nullable LiveDataSupplierBroadcaster<String> playerDataBroadcaster;
+    private @Nullable LiveDataSupplierBroadcaster<String> playerTrailsDataBroadcaster;
 
     public MapRequestHandler(
             BmMap map,
@@ -47,7 +48,17 @@ public class MapRequestHandler extends RoutingRequestHandler implements Closeabl
             @Nullable Supplier<String> liveMarkerDataSupplier,
             boolean useSSE
     ) {
-        this(map.getStorage(), livePlayersDataSupplier, liveMarkerDataSupplier, useSSE);
+        this(map, livePlayersDataSupplier, liveMarkerDataSupplier, null, useSSE);
+    }
+
+    public MapRequestHandler(
+            BmMap map,
+            @Nullable Supplier<String> livePlayersDataSupplier,
+            @Nullable Supplier<String> liveMarkerDataSupplier,
+            @Nullable Supplier<String> livePlayerTrailsDataSupplier,
+            boolean useSSE
+    ) {
+        this(map.getStorage(), livePlayersDataSupplier, liveMarkerDataSupplier, livePlayerTrailsDataSupplier, useSSE);
 
         if (useSSE) {
             map.getHiresModelManager().addTileUpdateListener(tile -> onTileUpdate(tile, 0));
@@ -56,13 +67,23 @@ public class MapRequestHandler extends RoutingRequestHandler implements Closeabl
     }
 
     public MapRequestHandler(MapStorage mapStorage) {
-        this(mapStorage, null, null, false);
+        this(mapStorage, null, null, null, false);
     }
 
     public MapRequestHandler(
             MapStorage mapStorage,
             @Nullable Supplier<String> livePlayersDataSupplier,
             @Nullable Supplier<String> liveMarkerDataSupplier,
+            boolean useSSE
+    ) {
+        this(mapStorage, livePlayersDataSupplier, liveMarkerDataSupplier, null, useSSE);
+    }
+
+    public MapRequestHandler(
+            MapStorage mapStorage,
+            @Nullable Supplier<String> livePlayersDataSupplier,
+            @Nullable Supplier<String> liveMarkerDataSupplier,
+            @Nullable Supplier<String> livePlayerTrailsDataSupplier,
             boolean useSSE
     ) {
         mount("/", new MapStorageRequestHandler(mapStorage));
@@ -81,6 +102,12 @@ public class MapRequestHandler extends RoutingRequestHandler implements Closeabl
             this.playerDataBroadcaster = new LiveDataSupplierBroadcaster<>(livePlayersDataSupplier, 1000);
             if (useSSE) registerSseCallback(this.playerDataBroadcaster, this::onPlayerUpdate);
             route("/live/players.json", new JsonDataRequestHandler(this.playerDataBroadcaster));
+        }
+
+        if (livePlayerTrailsDataSupplier != null) {
+            this.playerTrailsDataBroadcaster = new LiveDataSupplierBroadcaster<>(livePlayerTrailsDataSupplier, 2000);
+            if (useSSE) registerSseCallback(this.playerTrailsDataBroadcaster, this::onPlayerTrailsUpdate);
+            route("/live/trails.json", new JsonDataRequestHandler(this.playerTrailsDataBroadcaster));
         }
     }
 
@@ -111,11 +138,16 @@ public class MapRequestHandler extends RoutingRequestHandler implements Closeabl
         sse.broadcast("marker", data);
     }
 
+    private void onPlayerTrailsUpdate(String data) {
+        sse.broadcast("trails", data);
+    }
+
     @Override
     public void close() {
         sse.close();
         if (markerDataBroadcaster != null) markerDataBroadcaster.close();
         if (playerDataBroadcaster != null) playerDataBroadcaster.close();
+        if (playerTrailsDataBroadcaster != null) playerTrailsDataBroadcaster.close();
         super.close();
     }
 

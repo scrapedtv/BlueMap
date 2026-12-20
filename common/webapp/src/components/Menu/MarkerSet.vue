@@ -55,6 +55,7 @@ export default {
     },
     label() {
       if (this.markerSet.id === "bm-players") return this.$t("players.title");
+      if (this.markerSet.id === "bm-player-trails") return this.$t("playerTrails.title");
       return this.markerSet.label;
     },
     active() {
